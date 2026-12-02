@@ -1,6 +1,6 @@
 {
   "name": "OverTone",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Replaces Steam UI sounds and adds a music player to Steam's menus",
   "scripts": {
     "build": "shx rm -rf dist && rollup -c",
