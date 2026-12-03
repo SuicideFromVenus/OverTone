@@ -27,6 +27,12 @@ OverTone is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) 
 
 Menu music is one of the best little touches in Gaming Mode, so it should feel like a real player instead of a looping track.
 
+<div align="center">
+
+<img src="screenshot1.png" alt="OverTone music player in Steam's Quick Access menu" width="400">
+
+</div>
+
 | | |
 |---|---|
 | ⏯️ **Full controls** | Previous / play-pause / next, a now-playing line, shuffle and repeat |
