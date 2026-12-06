@@ -6,7 +6,7 @@
 
 A fork of Audio Loader built to make menu music great,<br>and the whole plugin nicer to live with.
 
-[![Release](https://img.shields.io/badge/release-v1.7.0-c3006b?style=for-the-badge&labelColor=0d0221)](https://github.com/SuicideFromVenus/OverTone/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.7.5-c3006b?style=for-the-badge&labelColor=0d0221)](https://github.com/SuicideFromVenus/OverTone/releases/latest)
 [![Decky Loader](https://img.shields.io/badge/Decky_Loader-plugin-ff2bd6?style=for-the-badge&labelColor=0d0221)](https://github.com/SteamDeckHomebrew/decky-loader)
 [![License](https://img.shields.io/badge/license-MIT-8a2be2?style=for-the-badge&labelColor=0d0221)](LICENSE)
 
@@ -51,6 +51,7 @@ On desktop Linux, OverTone shows up as a normal media player (MPRIS). Media keys
 | **Safe by design** | No session bus or missing library? It logs a line and switches itself off. Music and UI sounds never depend on it |
 | **Respects your rules** | Commands go through the same play/pause/next/previous as the on-screen buttons, so fades, "paused by you" and "paused for a game" still apply |
 | **Only when it matters** | It only appears on the bus while music can actually play (Gaming Mode UI, no game running) |
+| **Works inside Decky** | Uses a small bundled, pure-Python D-Bus library (`py_modules/`), so there is nothing to install. It even carries its own copy of `xml.etree`, which Decky's trimmed Python leaves out |
 | **Opt out** | Set `"expose_media_controls": false` in `~/homebrew/sounds/config.json` and restart Steam |
 
 ## 🛠️ Quality of life
@@ -170,18 +171,22 @@ pnpm run build
 
 Use pnpm with the lockfile rather than `npm install`, which pulls a newer `@types/node` that breaks the type check. `pnpm run watch` rebuilds as you edit.
 
-The plugin needs `main.py`, `plugin.json`, `package.json`, `audio_utils.py`, `audio_remoteinstall.py` and `dist/` in `~/homebrew/plugins/OverTone`:
+The plugin needs `main.py`, `mpris_bridge.py`, `plugin.json`, `package.json`, `audio_utils.py`, `audio_remoteinstall.py`, `py_modules/` and `dist/` in `~/homebrew/plugins/OverTone`:
 
 ```bash
 DEST=~/homebrew/plugins/OverTone
 sudo mkdir -p "$DEST"
-sudo cp -r main.py plugin.json package.json audio_utils.py audio_remoteinstall.py dist "$DEST/"
+sudo cp -r main.py mpris_bridge.py plugin.json package.json audio_utils.py audio_remoteinstall.py py_modules dist "$DEST/"
 sudo systemctl restart plugin_loader
 ```
+
+Leave out `mpris_bridge.py` or `py_modules/` and everything still works, except the system media controls, which log a line and switch themselves off.
 
 On a Steam Deck, do this from Konsole in Desktop Mode. SteamOS's system partition is read-only, so install Node with [nvm](https://github.com/nvm-sh/nvm), or build on a PC and `scp` the files to the Deck's home folder, then `sudo cp` them into place. If the plugin looks unchanged, restart Big Picture or reboot.
 
 **Making a release zip:** copy those files plus `README.md` and `LICENSE` into an `OverTone/` folder and zip it.
+
+**Tests for the media controls:** `bash tests/mpris/run.sh` (needs `python3` with `aiohttp`, `dbus-daemon`, `node` and a built `dist/`). It runs the bridge against a real D-Bus session, in a Python limited to the modules Decky bundles, and drives the built plugin with stubbed Steam globals.
 
 </details>
 
@@ -205,6 +210,7 @@ Settings live in `~/homebrew/sounds/config.json`. They're normally changed from 
 | `music_repeat` | `"one"` | `"one"` or `"off"` (an old `"all"` reads as `"off"`) |
 | `random_sound_on_launch` | `false` | Random sound pack at launch |
 | `random_music_on_launch` | `false` | Random song at launch |
+| `expose_media_controls` | `true` | Show up as a system media player (MPRIS) so media keys and desktop widgets can control the music. Set `false` to turn it off |
 
 Fades last 1.5 seconds and are the same going out and coming in. To change that, edit `FADE_MS` at the top of `src/audioPlayers/musicPlayer.ts`.
 
