@@ -2,6 +2,7 @@ import { Pack, RepeatMode, Track } from "../classes";
 import { saveConfig } from "../config";
 import { findMappedFiles, resolvePackFile, soundStem } from "../logic/resolveSound";
 import { GlobalState } from "../state/GlobalState";
+import type { MprisSnapshot } from "./mprisBridge";
 
 let gs: GlobalState | null = null;
 
@@ -466,4 +467,23 @@ export function pauseForGame() {
 
 export function resumeAfterGame() {
   resumeMusic();
+}
+
+// Read-only snapshot for the system media controls (MPRIS) bridge. Touches no player state.
+export function mprisSnapshot(): MprisSnapshot {
+  const s = st();
+  const a = audioEl();
+  const t = s.currentTrack;
+  const active = s.selectedMusic !== "None" && !!t && gamepadUI && s.gamesRunning.length === 0;
+  return {
+    active,
+    playing: !!s.musicPlaying,
+    title: t ? t.label || t.pack : "",
+    album: t ? t.pack : "",
+    trackId: t ? keyOf(t) : "",
+    length: a && Number.isFinite(a.duration) ? a.duration : 0,
+    position: a && Number.isFinite(a.currentTime) ? a.currentTime : 0,
+    canNext: active,
+    canPrevious: active,
+  };
 }

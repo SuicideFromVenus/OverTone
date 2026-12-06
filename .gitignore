@@ -44,3 +44,6 @@ yalc.lock
 # Ignore output folder
 
 backend/out
+
+# MPRIS test output
+tests/mpris/.out

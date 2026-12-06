@@ -1,0 +1,10 @@
+py_modules/_xml_ext/etree/ is an unmodified copy of CPython 3.12's pure-Python xml.etree
+(__init__.py, ElementPath.py, ElementTree.py), from https://github.com/python/cpython (Lib/xml/etree).
+
+Why it's here: Decky Loader's bundled Python includes the `xml` package but not `xml.etree`,
+which the vendored D-Bus library (dbus_next) imports. mpris_bridge.py attaches this folder to
+the existing `xml` package only when `xml.etree` is missing. On a normal Python it is never used.
+
+ElementTree is Copyright (c) 1999-2008 by Fredrik Lundh, and is distributed under the Python
+Software Foundation License (https://docs.python.org/3/license.html), plus the original
+ElementTree permissive license reproduced at the top of ElementTree.py.

@@ -30,6 +30,8 @@ import { RiFolderMusicFill } from "react-icons/ri";
 import * as api from "./api";
 import { Permissions } from "./apiTypes";
 import {
+  createMprisBridge,
+  mprisSnapshot,
   toggleRepeat,
   getPackTracks,
   initMusicPlayer,
@@ -463,6 +465,14 @@ export default definePlugin((serverApi: ServerAPI) => {
   );
   setGlobalState("soundPatchInstance", patchInstance);
 
+  // System media controls (MPRIS): lets media keys, desktop widgets and playerctl see and control the player.
+  // Self-disabling: if the backend can't provide it (no session bus etc.) this stops after one call.
+  const mprisBridge = createMprisBridge({
+    call: (method, args) => serverApi.callPluginMethod(method, args),
+    snapshot: mprisSnapshot,
+    controls: { togglePlayPause, next: nextTrack, previous: previousTrack },
+  });
+
   python.getAndSetSoundPacks().then(() => {
     python.resolve(python.getConfig(), (data: any) => {
       // This sets the config data in globalState
@@ -484,6 +494,8 @@ export default definePlugin((serverApi: ServerAPI) => {
       );
       setGlobalState("randomSoundOnLaunch", data?.random_sound_on_launch ?? false);
       setGlobalState("randomMusicOnLaunch", data?.random_music_on_launch ?? false);
+      // On by default; "expose_media_controls": false in config.json turns it off.
+      mprisBridge.setEnabled(data?.expose_media_controls ?? true);
 
       const { soundPacks, randomSoundOnLaunch, randomMusicOnLaunch } = state.getPublicState();
 
@@ -559,6 +571,7 @@ export default definePlugin((serverApi: ServerAPI) => {
       AppStateRegistrar.unregister();
       UIModeRegistrar?.unregister();
       stopSleepWatch();
+      mprisBridge.dispose();
     },
   };
 });

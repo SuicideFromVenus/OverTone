@@ -41,6 +41,18 @@ Menu music is one of the best little touches in Gaming Mode, so it should feel l
 | 🎮 **Plays where it should** | Stays in Gaming Mode: pauses in the desktop UI and while a game runs |
 | 🔁 **Repeat your way** | **One** (default) loops the current song, **Off** plays through the queue and wraps to the start |
 
+## 🎛️ System media controls
+
+On desktop Linux, OverTone shows up as a normal media player (MPRIS). Media keys, desktop media widgets, `playerctl` and KDE Connect can see what's playing and pause or skip it.
+
+| | |
+|---|---|
+| **Automatic** | Nothing to set up. It starts with the plugin |
+| **Safe by design** | No session bus or missing library? It logs a line and switches itself off. Music and UI sounds never depend on it |
+| **Respects your rules** | Commands go through the same play/pause/next/previous as the on-screen buttons, so fades, "paused by you" and "paused for a game" still apply |
+| **Only when it matters** | It only appears on the bus while music can actually play (Gaming Mode UI, no game running) |
+| **Opt out** | Set `"expose_media_controls": false` in `~/homebrew/sounds/config.json` and restart Steam |
+
 ## 🛠️ Quality of life
 
 The small stuff that makes it feel polished.

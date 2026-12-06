@@ -17,7 +17,8 @@ starter_config_data = {
   "music_shuffle": False,
   "music_repeat": "one",
   "random_sound_on_launch": False,
-  "random_music_on_launch": False
+  "random_music_on_launch": False,
+  "expose_media_controls": True
 }
 starter_config_string = json.dumps(starter_config_data)
 
@@ -25,6 +26,37 @@ logger = getLogger("AUDIO_LOADER")
 
 def Log(text : str):
     logger.info(text)
+
+async def mpris_apply(holder):
+    """Starts or stops the system media-controls (MPRIS) bridge to match the config.
+
+    On by default. There is no UI toggle; setting "expose_media_controls" to false in
+    config.json switches it off. Everything here is isolated: any failure (no session
+    bus, library missing, ...) is logged and leaves OverTone running as normal.
+    """
+    bridge = None
+    try:
+        want = bool(getattr(holder, "config", {}).get("expose_media_controls", True))
+        current = getattr(holder, "mpris", None)
+        if want and current is None:
+            from mpris_bridge import MprisBridge
+            from audio_utils import DECKY_USER
+            bridge = MprisBridge(user=DECKY_USER, user_home=DECKY_USER_HOME)
+            await bridge.start()
+            holder.mpris = bridge
+            Log("OverTone - system media controls enabled")
+        elif not want and current is not None:
+            holder.mpris = None
+            await current.stop()
+            Log("OverTone - system media controls disabled")
+    except Exception as e:
+        Log("OverTone - system media controls unavailable: {}".format(e))
+        holder.mpris = None
+        if bridge is not None:
+            try:
+                await bridge.stop()
+            except Exception:
+                pass
 
 async def create_symlink(src : str, dst : str):
     if os.path.exists(dst):
@@ -150,6 +182,8 @@ class Plugin:
                 Log("OverTone - Could not read existing config, rewriting it: {}".format(e))
             merged.update(configObj)
             self.config = merged
+            if "expose_media_controls" in configObj:
+                await mpris_apply(self)
             json_string = json.dumps(merged)
             with open(configPath, "w") as fp:
                 fp.write(json_string)
@@ -205,6 +239,26 @@ class Plugin:
             except Exception as e:
                 Log("OverTone - Error parsing sound pack: {}".format(e))
 
+    async def mpris_sync(self, state = None) -> dict:
+        # Called by the frontend while the setting is on: reports player state, returns queued commands.
+        bridge = getattr(self, "mpris", None)
+        if bridge is None:
+            return {"enabled": False, "commands": []}
+        try:
+            return {"enabled": True, "commands": bridge.sync(state)}
+        except Exception as e:
+            Log("OverTone - media controls sync failed: {}".format(e))
+            return {"enabled": False, "commands": []}
+
+    async def _unload(self):
+        bridge = getattr(self, "mpris", None)
+        if bridge is not None:
+            self.mpris = None
+            try:
+                await bridge.stop()
+            except Exception:
+                pass
+
     async def store_read(self, key : str) -> str:
         return util_store_read(key)
 
@@ -242,5 +296,6 @@ class Plugin:
 
         Log("Initializing OverTone...")
         await self._load(self)
+        await mpris_apply(self)
         Log("OverTone initialized.")
         Log(str(self.soundPacks))
