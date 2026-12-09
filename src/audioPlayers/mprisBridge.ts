@@ -37,6 +37,9 @@ export interface MprisDeps {
 const DEFAULT_TICK_MS = 750;
 const DEFAULT_RESYNC_MS = 5000;
 const JUMP_SECONDS = 1.5;
+// When the backend bridge isn't available (yet), probe again after this long instead of giving up.
+const BACKOFF_DISABLED_MS = 15000;
+const BACKOFF_ERROR_MS = 5000;
 
 export function createMprisBridge(deps: MprisDeps) {
   const tickMs = deps.tickMs ?? DEFAULT_TICK_MS;
@@ -46,6 +49,7 @@ export function createMprisBridge(deps: MprisDeps) {
   let busy = false;
   let lastSent: MprisSnapshot | null = null;
   let lastSentAt = 0;
+  let retryAt = 0;
 
   const sameShape = (a: MprisSnapshot, b: MprisSnapshot) =>
     a.active === b.active &&
@@ -97,6 +101,7 @@ export function createMprisBridge(deps: MprisDeps) {
 
   async function tick() {
     if (busy) return;
+    if (Date.now() < retryAt) return;
     let snap: MprisSnapshot;
     try {
       snap = deps.snapshot();
@@ -114,11 +119,20 @@ export function createMprisBridge(deps: MprisDeps) {
     let ranCommand = false;
     try {
       const res = await deps.call("mpris_sync", { state: changed ? snap : null });
-      if (!res || !res.success || !res.result || !res.result.enabled) {
-        // The backend bridge isn't running (no session bus, library missing, or switched off).
-        stopTimer();
+      if (!res || !res.success) {
+        // A failed call (Decky reconnecting, UI reloading...) is usually transient: retry shortly.
+        lastSent = null;
+        retryAt = Date.now() + BACKOFF_ERROR_MS;
         return;
       }
+      if (!res.result || !res.result.enabled) {
+        // The backend bridge isn't running yet (no session bus at boot, ...). The backend keeps
+        // retrying on its own, so keep probing slowly and resend full state once it's up.
+        lastSent = null;
+        retryAt = Date.now() + BACKOFF_DISABLED_MS;
+        return;
+      }
+      retryAt = 0;
       if (changed) {
         lastSent = snap;
         lastSentAt = now;
@@ -130,6 +144,8 @@ export function createMprisBridge(deps: MprisDeps) {
       }
     } catch (e) {
       console.warn("OverTone: media controls sync failed", e);
+      lastSent = null;
+      retryAt = Date.now() + BACKOFF_ERROR_MS;
     } finally {
       busy = false;
     }
@@ -146,6 +162,7 @@ export function createMprisBridge(deps: MprisDeps) {
       }
       if (timer !== null) return;
       lastSent = null;
+      retryAt = 0;
       timer = setInterval(tick, tickMs);
       tick();
     },

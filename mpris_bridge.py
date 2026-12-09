@@ -300,9 +300,8 @@ class MprisBridge:
     def healthy(self):
         return self._bus is not None and self._bus.connected
 
-    async def start(self):
-        if self._bus is not None:
-            return
+    async def _open_bus(self):
+        """Connects to the session bus and exports the MPRIS interfaces on it."""
         address = self._bus_address or find_bus_address(self._user, self._user_home)
         if not address:
             raise RuntimeError("no D-Bus session bus found")
@@ -310,15 +309,44 @@ class MprisBridge:
         bus = MessageBus(bus_address=address)
         await asyncio.wait_for(bus.connect(), CONNECT_TIMEOUT)
         try:
-            self._player = _PlayerInterface(self)
+            player = _PlayerInterface(self)
             bus.export(OBJECT_PATH, _RootInterface())
-            bus.export(OBJECT_PATH, self._player)
+            bus.export(OBJECT_PATH, player)
         except Exception:
             bus.disconnect()
             raise
-        self._bus = bus
+        self._player = player
+        return bus
+
+    async def start(self):
+        if self._bus is not None:
+            return
+        self._bus = await self._open_bus()
         self._watchdog = asyncio.ensure_future(self._watch())
         Log("connected to the session bus (not visible to other apps until music is active)")
+
+    async def _reconnect(self):
+        """The bus went away (session restarted, broker crashed...). Keep trying until it's back."""
+        old, self._bus = self._bus, None
+        self._owns_name = False
+        if old is not None:
+            try:
+                old.disconnect()
+            except Exception:
+                pass
+        delay = 1.0
+        while True:
+            try:
+                self._bus = await self._open_bus()
+                Log("reconnected to the session bus")
+                await self._reconcile()  # reclaim the name right away if music is active
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                Log("reconnect failed ({}); retrying in {:.0f}s".format(e, delay))
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 30.0)
 
     async def stop(self):
         watchdog, self._watchdog = self._watchdog, None
@@ -346,8 +374,9 @@ class MprisBridge:
             while True:
                 await asyncio.sleep(2.0)
                 if not self.healthy:
-                    Log("lost the session bus")
-                    return
+                    Log("lost the session bus; reconnecting")
+                    await self._reconnect()
+                    continue
                 if self.active and time.monotonic() - self._last_sync > STALE_SECONDS:
                     self._set_inactive()
                     await self._reconcile()

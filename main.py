@@ -27,6 +27,41 @@ logger = getLogger("AUDIO_LOADER")
 def Log(text : str):
     logger.info(text)
 
+MPRIS_RETRY_DELAYS = (2, 5, 10, 20, 30)  # seconds; the last value repeats
+
+
+async def _mpris_retry_loop(holder):
+    """Keeps trying to start the bridge until it works, it's switched off, or the plugin unloads.
+
+    Decky starts before the user's session bus exists at boot, so the first attempt often fails.
+    """
+    attempt = 0
+    while True:
+        await asyncio.sleep(MPRIS_RETRY_DELAYS[min(attempt, len(MPRIS_RETRY_DELAYS) - 1)])
+        attempt += 1
+        if getattr(holder, "mpris", None) is not None:
+            return
+        if not bool(getattr(holder, "config", {}).get("expose_media_controls", True)):
+            return
+        await mpris_apply(holder)
+        if getattr(holder, "mpris", None) is not None:
+            return
+
+
+def _schedule_mpris_retry(holder):
+    task = getattr(holder, "mpris_retry", None)
+    if task is not None and not task.done():
+        return
+    holder.mpris_retry = asyncio.ensure_future(_mpris_retry_loop(holder))
+
+
+def _cancel_mpris_retry(holder):
+    task = getattr(holder, "mpris_retry", None)
+    holder.mpris_retry = None
+    if task is not None and not task.done():
+        task.cancel()
+
+
 async def mpris_apply(holder):
     """Starts or stops the system media-controls (MPRIS) bridge to match the config.
 
@@ -44,14 +79,24 @@ async def mpris_apply(holder):
             bridge = MprisBridge(user=DECKY_USER, user_home=DECKY_USER_HOME)
             await bridge.start()
             holder.mpris = bridge
+            holder.mpris_last_error = None
             Log("OverTone - system media controls enabled")
         elif not want and current is not None:
+            _cancel_mpris_retry(holder)
             holder.mpris = None
             await current.stop()
             Log("OverTone - system media controls disabled")
+        elif not want:
+            _cancel_mpris_retry(holder)
     except Exception as e:
-        Log("OverTone - system media controls unavailable: {}".format(e))
+        # Only log when the reason changes, so the retry loop doesn't spam the journal.
+        reason = str(e)
+        if reason != getattr(holder, "mpris_last_error", None):
+            holder.mpris_last_error = reason
+            Log("OverTone - system media controls unavailable: {} (will keep retrying)".format(reason))
         holder.mpris = None
+        if bool(getattr(holder, "config", {}).get("expose_media_controls", True)):
+            _schedule_mpris_retry(holder)
         if bridge is not None:
             try:
                 await bridge.stop()
@@ -251,6 +296,7 @@ class Plugin:
             return {"enabled": False, "commands": []}
 
     async def _unload(self):
+        _cancel_mpris_retry(self)
         bridge = getattr(self, "mpris", None)
         if bridge is not None:
             self.mpris = None
